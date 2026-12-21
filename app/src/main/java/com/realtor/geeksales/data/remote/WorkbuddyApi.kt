@@ -200,9 +200,12 @@ class WorkbuddyApi @Inject constructor(
     companion object {
         /** 知行同步助手默认应用地址；可在「数据」页修改，平台迁移/关停时切换 */
         const val DEFAULT_BASE_URL = "https://syn.app.workbuddy.host/api"
+        /** 网关访问码（开源版不内置；请在「数据」页填入自己部署的 sharecode，非 WorkBuddy 部署可留空） */
+        const val DEFAULT_SHARECODE = ""
         const val PAGE_SIZE = 100
         private const val PREFS = "tma_prefs"
         private const val KEY_BASE_URL = "wb_base_url"
+        private const val KEY_SHARECODE = "wb_sharecode"
     }
 
     private val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -229,6 +232,55 @@ class WorkbuddyApi @Inject constructor(
     /** 恢复默认地址（知行同步助手官方网关） */
     fun resetBaseUrl() {
         prefs.edit().remove(KEY_BASE_URL).apply()
+    }
+
+    /**
+     * WorkBuddy 分享部署的访问码（网关层鉴权，缺失时所有 /api 请求被 403「链接不完整」拦截）。
+     * - 从未设置过（null）→ 返回开箱默认值 DEFAULT_SHARECODE
+     * - 主动清空（存空串）→ 返回空，非 WorkBuddy 部署时不拼该参数
+     * 只有形如 xxx 的短码才有效；URL/路径一律视为无效，避免直连部署被误拼参数。
+     */
+    fun sharecode(): String {
+        val stored = prefs.getString(KEY_SHARECODE, null)
+        if (stored == null) return DEFAULT_SHARECODE
+        if (stored.isEmpty()) return ""
+        return extractSharecode(stored)
+    }
+
+    /**
+     * 保存 sharecode，返回是否识别到有效码。
+     * 可粘贴完整链接（…/?sharecode=XXX）、?sharecode=XXX 或直接填 XXX。
+     * 像 syn.app.workbuddy.host/dashboard 这种页面路径里没有 sharecode=，视为无效，不保存。
+     */
+    fun setSharecode(input: String): Boolean {
+        val code = extractSharecode(input)
+        if (code.isBlank()) return false
+        prefs.edit().putString(KEY_SHARECODE, code).apply()
+        return true
+    }
+
+    /** 清空 sharecode（非 WorkBuddy 部署）：写空串，区别于"从未设置" */
+    fun clearSharecode() {
+        prefs.edit().putString(KEY_SHARECODE, "").apply()
+    }
+
+    /** 恢复默认 sharecode */
+    fun resetSharecode() {
+        prefs.edit().remove(KEY_SHARECODE).apply()
+    }
+
+    /** 从任意输入中抽取 sharecode：优先取 sharecode= 后的值；否则仅接受不含路径/查询符的纯码 */
+    private fun extractSharecode(input: String?): String {
+        val raw = input?.trim()?.takeIf { it.isNotBlank() } ?: return ""
+        // 1) 链接/查询串里明确带 sharecode= 的，取等号后的值
+        Regex("sharecode=([^&#?\\s]+)", RegexOption.IGNORE_CASE)
+            .find(raw)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() }?.let { return it }
+        // 2) 含 URL 特征但没有 sharecode= → 无效（这是页面地址/路径，不是码）
+        if (raw.contains("://") || raw.contains("/") || raw.contains("?") || raw.contains("&") || raw.contains("=")) {
+            return ""
+        }
+        // 3) 纯码：接受字母数字、下划线、连字符、点（32 位 hex 也覆盖）
+        return if (raw.matches(Regex("[A-Za-z0-9._-]{4,128}"))) raw else ""
     }
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -947,8 +999,14 @@ class WorkbuddyApi @Inject constructor(
     }
 
     private fun execute(method: String, path: String, body: String?, key: String): String? {
+        // 网关层需 sharecode 放行，应用层需 api_key 鉴权：两者都作为查询参数带上。
         val sep = if (path.contains("?")) "&" else "?"
-        val url = baseUrl() + path + "$sep" + "api_key=$key"
+        val code = sharecode()
+        val query = buildString {
+            append("api_key=$key")
+            if (code.isNotBlank()) append("&sharecode=$code")
+        }
+        val url = baseUrl() + path + "$sep" + query
         val b = Request.Builder()
             .url(url)
             .header("Accept", "application/json")
@@ -1000,7 +1058,13 @@ class WorkbuddyApi @Inject constructor(
             }.getOrNull()
             return when (status) {
                 "HTTP 401" -> "同步失败：API Key 无效或未授权（请检查密钥；云端按账号隔离，密钥与账号一对一）"
-                "HTTP 403" -> "同步失败：云端该功能未开启或无权访问（请在网页「API 接入」页开启对应同步开关）"
+                "HTTP 403" -> when {
+                    // 网关层拦截：返回的是 HTML「链接不完整」页（content-type: text/html），
+                    // 说明缺少/填错 sharecode，而非云端同步开关没开——给出准确指引。
+                    raw.contains("链接不完整") || raw.contains("<!doctype html", ignoreCase = true) || raw.contains("<html", ignoreCase = true) ->
+                        "同步失败：WorkBuddy 网关未放行，Sharecode 缺失或填错。请在「Sharecode」框填分享链接里 ?sharecode= 后的码（形如 ABCD1234）；若服务端不是 WorkBuddy 部署，请清空 Sharecode 并确认服务器地址"
+                    else -> "同步失败：云端该功能未开启或无权访问（请在网页「API 接入」页开启对应同步开关）"
+                }
                 "HTTP 404" -> "同步失败：云端接口不存在（${serverMsg ?: "请联系云端补齐接口"}）"
                 "HTTP 429" -> "同步失败：请求过于频繁（429），已自动等待重试仍失败，本地数据未受影响，稍后再试"
                 "HTTP 500" -> "同步失败：线上服务异常（HTTP 500）${serverMsg?.takeIf { it.isNotBlank() }?.let { "：$it" } ?: ""}，已自动重试仍失败，请稍后再试"

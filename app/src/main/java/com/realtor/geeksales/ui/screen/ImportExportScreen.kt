@@ -108,6 +108,8 @@ fun ImportExportScreen(
     val hasKey by remember { mutableStateOf(vm.hasApiKey()) }
     var mode by remember { mutableStateOf(vm.syncMode()) }
     var baseUrlInput by remember { mutableStateOf(vm.baseUrl()) }
+    // Sharecode 输入状态（WorkBuddy 分享部署的网关访问码；默认已预填，可改/清空/恢复默认）
+    var sharecodeInput by remember { mutableStateOf(vm.sharecode()) }
     // 自定义字段输入状态
     var newFieldKey by remember { mutableStateOf("") }
     var newFieldLabel by remember { mutableStateOf("") }
@@ -281,6 +283,49 @@ fun ImportExportScreen(
                         if (busy) return@GeekGhostButton
                         vm.resetBaseUrl()
                         GlobalToast.showSuccess("已恢复默认地址 ${com.realtor.geeksales.data.remote.WorkbuddyApi.DEFAULT_BASE_URL}")
+                    })
+                }
+                Spacer(Modifier.height(4.dp))
+                // Sharecode（WorkBuddy 分享部署网关访问码，默认已预填，可改/清空/恢复默认）
+                Text("Sharecode（已按当前部署预填；换服务器时改成对应的码）", color = TextMuted, style = MaterialTheme.typography.labelMedium)
+                Text("填分享链接 ?sharecode= 后面的码或整条粘贴；非 WorkBuddy 部署点「清空」留空", color = TextMuted, style = MaterialTheme.typography.labelMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = sharecodeInput,
+                        onValueChange = { sharecodeInput = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("如 ${com.realtor.geeksales.data.remote.WorkbuddyApi.DEFAULT_SHARECODE}", color = TextMuted, style = MaterialTheme.typography.bodyMedium) },
+                        singleLine = true,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp),
+                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Accent, unfocusedBorderColor = Divider,
+                            focusedContainerColor = BgElev2, unfocusedContainerColor = BgElev,
+                            cursorColor = Accent,
+                            unfocusedTextColor = TextPrimary, focusedTextColor = TextPrimary,
+                            unfocusedLabelColor = TextSecondary, focusedLabelColor = Accent
+                        ),
+                        textStyle = MaterialTheme.typography.bodyMedium
+                    )
+                    GeekGhostButton("保存", color = if (busy) TextMuted else Accent, onClick = {
+                        if (busy || sharecodeInput.isBlank()) return@GeekGhostButton
+                        if (vm.setSharecode(sharecodeInput)) {
+                            sharecodeInput = vm.sharecode()
+                            GlobalToast.showSuccess("Sharecode 已保存：${vm.sharecode()}")
+                        } else {
+                            GlobalToast.showError("未识别到有效 Sharecode，请填 ?sharecode= 后面的码（如 ${com.realtor.geeksales.data.remote.WorkbuddyApi.DEFAULT_SHARECODE}），不是页面地址")
+                        }
+                    })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GeekGhostButton("恢复默认", color = if (busy) TextMuted else Warning, onClick = {
+                        if (busy) return@GeekGhostButton
+                        vm.resetSharecode(); sharecodeInput = vm.sharecode()
+                        GlobalToast.showSuccess("已恢复默认 Sharecode：${vm.sharecode()}")
+                    })
+                    GeekGhostButton("清空（非 WorkBuddy 部署）", color = if (busy) TextMuted else Danger, onClick = {
+                        if (busy) return@GeekGhostButton
+                        vm.clearSharecode(); sharecodeInput = ""
+                        GlobalToast.showSuccess("Sharecode 已清空，请求将不带该参数")
                     })
                 }
                 Spacer(Modifier.height(4.dp))

@@ -913,6 +913,12 @@ class ImportExportViewModel @Inject constructor(
     fun setBaseUrl(url: String) = wbApi.setBaseUrl(url)
     fun resetBaseUrl() = wbApi.resetBaseUrl()
 
+    // ---- WorkBuddy 分享部署访问码（网关层鉴权）----
+    fun sharecode(): String = wbApi.sharecode()
+    fun setSharecode(code: String): Boolean = wbApi.setSharecode(code)
+    fun clearSharecode() = wbApi.clearSharecode()
+    fun resetSharecode() = wbApi.resetSharecode()
+
     /** 自动备份：全字段 XLSX 写入系统下载目录（MediaStore），返回文件名 */
     suspend fun backupToDownloads(): String? = withContext(Dispatchers.IO) {
         val all = repo.getAll()
