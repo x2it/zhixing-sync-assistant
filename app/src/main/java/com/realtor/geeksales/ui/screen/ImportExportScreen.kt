@@ -69,7 +69,6 @@ fun ImportExportScreen(
     vm: ImportExportViewModel = hiltViewModel()
 ) {
     val status by vm.status.collectAsStateWithLifecycle()
-    var lastNotified by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         // v2.7.3 设备握手：登记设备与环境（幂等轻量，失败静默）
         vm.syncHandshake()
@@ -81,8 +80,8 @@ fun ImportExportScreen(
     LaunchedEffect(status) {
         val m = status.message
         if (m.isEmpty() || m == "idle") return@LaunchedEffect
-        if (m == lastNotified) return@LaunchedEffect
-        lastNotified = m
+        if (status === vm.lastNotifiedStatus) return@LaunchedEffect
+        vm.lastNotifiedStatus = status
         // 进行中：不再弹全局顶部 loading 横幅（下方状态卡已完整展示进度与取消，避免重复）；
         // 结束：轻量 toast 明确成功/失败反馈
         if (!status.running) {

@@ -94,6 +94,13 @@ class ImportExportViewModel @Inject constructor(
     private val _status = MutableStateFlow(IOStatus(message = "idle"))
     val status: StateFlow<IOStatus> = _status
 
+    /**
+     * 已弹过 toast 的状态对象引用；放 ViewModel 而非 composable，避免切 tab 重建后重放旧消息。
+     * 用对象引用而非消息文本比较：切 tab 重放拿到的是同一实例（不弹），新操作会 new 新 IOStatus（照常弹），
+     * 因此即使两次操作文案完全相同也能正确提示。
+     */
+    var lastNotifiedStatus: IOStatus? = null
+
     // ---- 线上模板（schema）：拉取 / 自定义字段 ----
 
     /** 拉取线上模板（字段定义 + 分层 tiers + 身份/属性标签）并合并进本地（自动适配：线上加字段→App 跟随） */
