@@ -14,7 +14,7 @@ android {
         applicationId = "com.realtor.geeksales"
         minSdk = 31
         targetSdk = 36
-        versionCode = 61
+        versionCode = 62
         versionName = "2.7.13"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
